@@ -27,6 +27,9 @@ export default function PublicQuote({ api = publicQuoteApi, pathname = window.lo
     const [retry, setRetry] = useState(0);
     const locked = useRef(false);
     const confirmation = useRef(null);
+    const decisionFormRef = useRef(null);
+    const answeredSectionRef = useRef(null);
+    const shouldScrollToAnswered = useRef(false);
 
     useEffect(() => {
         let active = true;
@@ -41,7 +44,14 @@ export default function PublicQuote({ api = publicQuoteApi, pathname = window.lo
         const interval = window.setInterval(() => setNow(Date.now()), 1000);
         return () => window.clearInterval(interval);
     }, []);
-    useEffect(() => { if (decision) confirmation.current?.focus(); }, [decision]);
+    useEffect(() => {
+        if (!decision) return;
+        const frame = window.requestAnimationFrame(() => {
+            confirmation.current?.focus({ preventScroll: true });
+            decisionFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+        return () => window.cancelAnimationFrame(frame);
+    }, [decision]);
 
     const { track, isAdminPreview } = useQuoteTracking(token, Boolean(result?.quote));
 
@@ -86,12 +96,23 @@ export default function PublicQuote({ api = publicQuoteApi, pathname = window.lo
         style: 'currency', currency: q?.moneda || 'MXN',
     }).format(value);
 
+    useEffect(() => {
+        if (status === 'answered' && shouldScrollToAnswered.current) {
+            shouldScrollToAnswered.current = false;
+            const frame = window.requestAnimationFrame(() => {
+                answeredSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+            return () => window.cancelAnimationFrame(frame);
+        }
+    }, [status]);
+
     async function respond(event) {
         event.preventDefault();
         if (locked.current || status !== 'pending' || !decision) return;
         locked.current = true; setSending(true); setError('');
         try {
             const updated = await api.respond(token, result.version, decision, comment);
+            shouldScrollToAnswered.current = true;
             setResult(updated);
             track(decision === 'approved' ? 'approved' : 'rejected', comment ? { has_comment: true } : {});
             if (comment) track('comment_submitted');
@@ -298,38 +319,40 @@ export default function PublicQuote({ api = publicQuoteApi, pathname = window.lo
 
                 {/* Interaction Section */}
                 {status === 'answered' && (
-                    <section className="bg-white rounded-2xl shadow-sm p-6 sm:p-8 border border-slate-200 text-center" role="status">
-                        <div className="flex justify-center mb-4">
-                            {result.response.decision === 'approved' 
-                                ? <CheckCircle2 className="w-12 h-12 text-green-500" aria-hidden="true" /> 
-                                : <XCircle className="w-12 h-12 text-red-500" aria-hidden="true" />
-                            }
-                        </div>
-                        <h2 className="text-xl sm:text-2xl font-bold text-slate-800 mb-2">
-                            Cotización {result.response.decision === 'approved' ? 'Aprobada' : 'Rechazada'}
-                        </h2>
-                        <p className="text-slate-600 mb-4">Respuesta registrada el {dateTime(result.response.responded_at)}.</p>
-                        
-                        {result.response.comment && (
-                            <div className="bg-slate-50 p-4 rounded-xl text-left border border-slate-100 max-w-lg mx-auto mb-6">
-                                <p className="text-sm font-semibold text-slate-700 mb-1">Comentario adjunto:</p>
-                                <p className="text-sm text-slate-600 whitespace-pre-wrap">{result.response.comment}</p>
+                    <div ref={answeredSectionRef} className="space-y-6 scroll-mt-6 min-h-[calc(100vh-4rem)]">
+                        <section className="bg-white rounded-2xl shadow-sm p-6 sm:p-8 border border-slate-200 text-center" role="status">
+                            <div className="flex justify-center mb-4">
+                                {result.response.decision === 'approved' 
+                                    ? <CheckCircle2 className="w-12 h-12 text-green-500" aria-hidden="true" /> 
+                                    : <XCircle className="w-12 h-12 text-red-500" aria-hidden="true" />
+                                }
                             </div>
-                        )}
-                        <p className="text-sm text-slate-500">Esta versión ya fue respondida. Contacta a la empresa si necesitas algún cambio.</p>
-                    </section>
-                )}
+                            <h2 className="text-xl sm:text-2xl font-bold text-slate-800 mb-2">
+                                Cotización {result.response.decision === 'approved' ? 'Aprobada' : 'Rechazada'}
+                            </h2>
+                            <p className="text-slate-600 mb-4">Respuesta registrada el {dateTime(result.response.responded_at)}.</p>
+                            
+                            {result.response.comment && (
+                                <div className="bg-slate-50 p-4 rounded-xl text-left border border-slate-100 max-w-lg mx-auto mb-6">
+                                    <p className="text-sm font-semibold text-slate-700 mb-1">Comentario adjunto:</p>
+                                    <p className="text-sm text-slate-600 whitespace-pre-wrap">{result.response.comment}</p>
+                                </div>
+                            )}
+                            <p className="text-sm text-slate-500">Esta versión ya fue respondida. Contacta a la empresa si necesitas algún cambio.</p>
+                        </section>
 
-                {status === 'answered' && result?.response?.decision === 'approved' && (
-                    <BankTransferCard
-                        folio={q?.folio}
-                        totalFormatted={q?.total != null ? money(q.total) : null}
-                        onSendReceipt={handleSendReceiptClick}
-                    />
+                        {result?.response?.decision === 'approved' && (
+                            <BankTransferCard
+                                folio={q?.folio}
+                                totalFormatted={q?.total != null ? money(q.total) : null}
+                                onSendReceipt={handleSendReceiptClick}
+                            />
+                        )}
+                    </div>
                 )}
 
                 {status === 'pending' && (
-                    <section className="bg-white rounded-2xl shadow-sm p-6 sm:p-8 border border-slate-200" aria-labelledby="respuesta">
+                    <section className={`bg-white rounded-2xl shadow-sm p-6 sm:p-8 border border-slate-200 ${decision ? 'mb-[25vh]' : ''}`} aria-labelledby="respuesta">
                         <div className="flex items-center justify-center sm:justify-start gap-3 mb-6">
                             <Handshake className="w-6 h-6 text-blue-600" />
                             <h2 id="respuesta" className="text-lg font-bold text-slate-800 text-center sm:text-left">
@@ -348,6 +371,7 @@ export default function PublicQuote({ api = publicQuoteApi, pathname = window.lo
                             </div>
                         ) : (
                             <form 
+                                ref={decisionFormRef}
                                 onSubmit={respond} 
                                 className={`space-y-5 p-6 rounded-xl border transition-colors ${
                                     decision === 'approved' 
