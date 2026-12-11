@@ -1,12 +1,11 @@
 import React, { useState } from 'react';
 import { Copy, Check, Landmark, MessageCircle, ShieldCheck } from 'lucide-react';
 
-// Datos bancarios ficticios temporales — reemplazar con los datos reales
 export const BANK_TRANSFER_INFO = {
     banco: 'Banorte',
-    beneficiario: 'Juan Pérez García',
-    clabe: '072 180 00123456789 0',
-    cuenta: '0123456789',
+    beneficiario: 'Carlos Culebro Bisoso',
+    clabe: '072 580 01183892284 2',
+    cuenta: '1183892284',
 };
 
 function CopyIconButton({ value, rawValue, label }) {
