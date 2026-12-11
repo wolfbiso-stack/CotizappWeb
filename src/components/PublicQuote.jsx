@@ -3,6 +3,7 @@ import { Loader, CheckCircle2, XCircle, Clock, Handshake, Download, MessageCircl
 import { publicQuoteApi } from '../utils/publicQuoteClient';
 import { quoteToken } from '../utils/publicQuote';
 import { useQuoteTracking } from '../hooks/useQuoteTracking';
+import BankTransferCard from './BankTransferCard';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 
@@ -71,6 +72,11 @@ export default function PublicQuote({ api = publicQuoteApi, pathname = window.lo
         track('whatsapp_clicked');
         // Open WhatsApp in a new tab immediately
         window.open(`https://wa.me/529241040806?text=Hola,%20tengo%20una%20duda%20sobre%20la%20cotizaci%C3%B3n%20%23${q?.folio}`, '_blank', 'noopener,noreferrer');
+    };
+
+    const handleSendReceiptClick = () => {
+        track('whatsapp_clicked');
+        window.open(`https://wa.me/529241040806?text=Hola,%20aprob%C3%A9%20la%20cotizaci%C3%B3n%20%23${q?.folio}%20y%20env%C3%ADo%20mi%20comprobante%20de%20transferencia.`, '_blank', 'noopener,noreferrer');
     };
 
 
@@ -312,6 +318,14 @@ export default function PublicQuote({ api = publicQuoteApi, pathname = window.lo
                         )}
                         <p className="text-sm text-slate-500">Esta versión ya fue respondida. Contacta a la empresa si necesitas algún cambio.</p>
                     </section>
+                )}
+
+                {status === 'answered' && result?.response?.decision === 'approved' && (
+                    <BankTransferCard
+                        folio={q?.folio}
+                        totalFormatted={q?.total != null ? money(q.total) : null}
+                        onSendReceipt={handleSendReceiptClick}
+                    />
                 )}
 
                 {status === 'pending' && (

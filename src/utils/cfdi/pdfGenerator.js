@@ -255,129 +255,117 @@ export const generateCfdiPdf = async (cfdi, options = {}) => {
     doc.line(MARGIN_X, y, PAGE_W - MARGIN_X, y);
     y += 3.5;
 
-    // ================= 2. BLOQUE COMPLETO EXCLUSIVO PARA RECEPTOR =================
-    const recColGap = 6;
-    const recLeftW = CONTENT_W * 0.52;
-    const recRightX = MARGIN_X + recLeftW + recColGap;
-    const recRightW = CONTENT_W - recLeftW - recColGap;
+    // ================= 2. DOS COLUMNAS: RECEPTOR (IZQ) + DATOS DEL COMPROBANTE (DER) =================
+    const infoColGap = 5;
+    const infoLeftW = (CONTENT_W - infoColGap) * 0.48;
+    const infoRightX = MARGIN_X + infoLeftW + infoColGap;
+    const infoRightW = CONTENT_W - infoLeftW - infoColGap;
 
-    const recNameLines = doc.splitTextToSize(cfdi.receptor.nombre || '—', recLeftW - 22);
-    const recRegLines = doc.splitTextToSize(
-        describeCatalog(REGIMENES_FISCALES, cfdi.receptor.regimenFiscalReceptor) || '—',
-        recRightW - 20
+    const buildInfoRows = (items, boxW, labelW) => {
+        const valueMaxW = boxW - labelW - 5;
+        return items.map((it) => {
+            doc.setFont(it.mono ? 'courier' : 'helvetica', it.bold ? 'bold' : 'normal');
+            doc.setFontSize(it.fontSize || 7.4);
+            const lines = doc.splitTextToSize(String(it.value || '—'), valueMaxW);
+            return { ...it, lines };
+        });
+    };
+
+    const leftRows = buildInfoRows(
+        [
+            { label: 'Razón Social:', value: cfdi.receptor.nombre || '—', bold: true, fontSize: 7.7 },
+            { label: 'RFC:', value: cfdi.receptor.rfc || '—', bold: true, mono: true, fontSize: 7.7 },
+            { label: 'C.P. Fiscal:', value: cfdi.receptor.domicilioFiscalReceptor || '—', bold: true, mono: true, fontSize: 7.6 },
+            {
+                label: 'Régimen:',
+                value: describeCatalog(REGIMENES_FISCALES, cfdi.receptor.regimenFiscalReceptor) || '—',
+                fontSize: 7.3
+            }
+        ],
+        infoLeftW,
+        21
     );
-    const recUsoLines = doc.splitTextToSize(
-        describeCatalog(USOS_CFDI, cfdi.receptor.usoCFDI) || '—',
-        recRightW - 20
+
+    const rightRows = buildInfoRows(
+        [
+            {
+                label: 'Uso CFDI:',
+                value: describeCatalog(USOS_CFDI, cfdi.receptor.usoCFDI) || '—',
+                fontSize: 7.2
+            },
+            {
+                label: 'Comprobante:',
+                value: `${cfdi.tipoDeComprobante} - ${tipoInfo.label}`,
+                fontSize: 7.2
+            },
+            {
+                label: 'Método Pago:',
+                value: describeCatalog(METODOS_PAGO, cfdi.metodoPago) || '—',
+                fontSize: 7.2
+            },
+            {
+                label: 'Forma Pago:',
+                value: describeCatalog(FORMAS_PAGO, cfdi.formaPago) || '—',
+                fontSize: 7.2
+            },
+            {
+                label: 'Moneda:',
+                value: cfdi.tipoCambioRaw ? `${cfdi.moneda} (TC: ${cfdi.tipoCambioRaw})` : cfdi.moneda,
+                fontSize: 7.2
+            },
+            {
+                label: 'Certificación:',
+                value: fmtDate(cfdi.timbre.fechaTimbrado),
+                fontSize: 7.2
+            },
+            {
+                label: 'Lugar Exp.:',
+                value: cfdi.lugarExpedicion || '—',
+                fontSize: 7.2
+            }
+        ],
+        infoRightW,
+        22
     );
 
-    const recLeftH = 9.5 + recNameLines.length * 3.5 + 4.2;
-    const recRightH = 9.5 + recRegLines.length * 3.4 + recUsoLines.length * 3.4 + 1.5;
-    const receptorBoxH = Math.max(recLeftH, recRightH, 19);
+    const measureRowsH = (rows, lineStep, rowGap) =>
+        9 + rows.reduce((acc, r) => acc + r.lines.length * lineStep + rowGap, 0) + 1.5;
 
-    doc.setFillColor(...SURFACE);
-    doc.roundedRect(MARGIN_X, y, CONTENT_W, receptorBoxH, 1.5, 1.5, 'F');
-    doc.setFillColor(...BLUE);
-    doc.rect(MARGIN_X, y, CONTENT_W, 1.1, 'F');
+    const leftH = measureRowsH(leftRows, 3.5, 1.4);
+    const rightH = measureRowsH(rightRows, 3.2, 0.8);
+    const infoBoxH = Math.max(leftH, rightH, 28);
 
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.2);
-    doc.setTextColor(...BLUE);
-    doc.text('RECEPTOR', MARGIN_X + 3, y + 4.8);
-
-    // Columna izquierda del Receptor: Razón Social, RFC y C.P. Fiscal
-    let ryL = y + 8.8;
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7);
-    doc.setTextColor(...MUTED);
-    doc.text('Razón Social:', MARGIN_X + 3, ryL);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.8);
-    doc.setTextColor(...INK);
-    doc.text(recNameLines, MARGIN_X + 22, ryL);
-    ryL += recNameLines.length * 3.5 + 1;
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7);
-    doc.setTextColor(...MUTED);
-    doc.text('RFC:', MARGIN_X + 3, ryL);
-    doc.setFont('courier', 'bold');
-    doc.setFontSize(7.8);
-    doc.setTextColor(...INK);
-    doc.text(cfdi.receptor.rfc || '—', MARGIN_X + 22, ryL);
-
-    if (cfdi.receptor.domicilioFiscalReceptor) {
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7);
-        doc.setTextColor(...MUTED);
-        doc.text('C.P. Fiscal:', MARGIN_X + 58, ryL);
-        doc.setFont('courier', 'bold');
-        doc.setFontSize(7.8);
-        doc.setTextColor(...INK);
-        doc.text(cfdi.receptor.domicilioFiscalReceptor, MARGIN_X + 75, ryL);
-    }
-
-    // Columna derecha del Receptor: Régimen Fiscal y Uso CFDI
-    let ryR = y + 8.8;
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7);
-    doc.setTextColor(...MUTED);
-    doc.text('Régimen:', recRightX, ryR);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.4);
-    doc.setTextColor(...INK);
-    doc.text(recRegLines, recRightX + 18, ryR);
-    ryR += recRegLines.length * 3.4 + 1;
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7);
-    doc.setTextColor(...MUTED);
-    doc.text('Uso CFDI:', recRightX, ryR);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.4);
-    doc.setTextColor(...INK);
-    doc.text(recUsoLines, recRightX + 18, ryR);
-
-    y += receptorBoxH + 3.2;
-
-    // ================= 3. INFORMACIÓN DEL COMPROBANTE =================
-    const metaFields = [
-        { label: 'Fecha Certificación', value: fmtDate(cfdi.timbre.fechaTimbrado) },
-        { label: 'Tipo Comprobante', value: `${cfdi.tipoDeComprobante} - ${tipoInfo.label}` },
-        {
-            label: 'Moneda',
-            value: cfdi.tipoCambioRaw ? `${cfdi.moneda} (TC: ${cfdi.tipoCambioRaw})` : cfdi.moneda
-        },
-        { label: 'Método de Pago', value: describeCatalog(METODOS_PAGO, cfdi.metodoPago) || '—' },
-        { label: 'Forma de Pago', value: describeCatalog(FORMAS_PAGO, cfdi.formaPago) || '—' },
-        { label: 'Lugar Expedición', value: cfdi.lugarExpedicion || '—' }
-    ];
-
-    const metaCellW = CONTENT_W / 3;
-    const metaH = 17.5;
-    doc.setDrawColor(...LINE);
-    doc.setLineWidth(0.25);
-    doc.roundedRect(MARGIN_X, y, CONTENT_W, metaH, 1.3, 1.3, 'S');
-
-    metaFields.forEach((field, idx) => {
-        const col = idx % 3;
-        const row = Math.floor(idx / 3);
-        const cx = MARGIN_X + col * metaCellW + 2.5;
-        const cy = y + 3.8 + row * 8.4;
+    const drawInfoCard = (x, w, title, accentColor, rows, labelW, lineStep, rowGap) => {
+        doc.setFillColor(...SURFACE);
+        doc.roundedRect(x, y, w, infoBoxH, 1.5, 1.5, 'F');
+        doc.setFillColor(...accentColor);
+        doc.rect(x, y, w, 1.1, 'F');
 
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(6.2);
-        doc.setTextColor(...MUTED);
-        doc.text(field.label.toUpperCase(), cx, cy);
-
-        doc.setFont('helvetica', 'normal');
         doc.setFontSize(7.1);
-        doc.setTextColor(...INK);
-        const valText = doc.splitTextToSize(String(field.value), metaCellW - 4)[0] || '—';
-        doc.text(valText, cx, cy + 3.4);
-    });
+        doc.setTextColor(...accentColor);
+        doc.text(title, x + 3, y + 4.8);
 
-    y += metaH + 3.5;
+        let ry = y + 8.8;
+        for (const r of rows) {
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(6.8);
+            doc.setTextColor(...MUTED);
+            doc.text(r.label, x + 3, ry);
+
+            doc.setFont(r.mono ? 'courier' : 'helvetica', r.bold ? 'bold' : 'normal');
+            doc.setFontSize(r.fontSize || 7.3);
+            doc.setTextColor(...INK);
+            doc.text(r.lines, x + 3 + labelW, ry, { lineHeightFactor: 1.12 });
+
+            ry += r.lines.length * lineStep + rowGap;
+        }
+    };
+
+    drawInfoCard(MARGIN_X, infoLeftW, 'RECEPTOR', BLUE, leftRows, 21, 3.5, 1.4);
+    drawInfoCard(infoRightX, infoRightW, 'DATOS DEL COMPROBANTE', NAVY, rightRows, 22, 3.2, 0.8);
+
+    y += infoBoxH + 3.5;
 
     // ================= 4. CÁLCULO EXACTO PARA AJUSTAR TODO A 1 SOLA HOJA =================
     // Preparar filas de resumen de importes
