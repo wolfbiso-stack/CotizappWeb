@@ -1,9 +1,9 @@
 // Public API contract. Never pass a database row straight through this boundary.
-export const TOKEN_PATTERN = /^[a-f0-9]{64}$/;
+export const TOKEN_PATTERN = /^([a-f0-9]{64}|[A-Z0-9][A-Z0-9-]{0,23}-[a-z0-9]{8,12})$/;
 export const PUBLIC_QUOTE_STATES = ['pending', 'expired', 'revoked', 'answered', 'invalid'];
 
 export function quoteToken(pathname) {
-    return /^\/cotizacion\/([a-f0-9]{64})\/?$/.exec(pathname)?.[1] || null;
+    return /^\/cotizacion\/([a-f0-9]{64}|[A-Z0-9][A-Z0-9-]{0,23}-[a-z0-9]{8,12})\/?$/.exec(pathname)?.[1] || null;
 }
 
 export function validatePublicQuote(result) {

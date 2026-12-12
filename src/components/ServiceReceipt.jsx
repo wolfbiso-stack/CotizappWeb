@@ -3,9 +3,26 @@ import React, { useRef, useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { X, Printer } from 'lucide-react';
 import { supabase } from '../../utils/supabase';
+import { getValidServiceToken, ensureServiceToken } from '../utils/token';
 
 const ServiceReceipt = ({ service, onClose, company: companyProp, darkMode }) => {
     const [company, setCompany] = useState(companyProp || null);
+    const [resolvedToken, setResolvedToken] = useState(() => getValidServiceToken(service));
+
+    useEffect(() => {
+        let cancelled = false;
+        const existing = getValidServiceToken(service);
+        if (existing) {
+            setResolvedToken(existing);
+            return;
+        }
+        ensureServiceToken(service, supabase).then((token) => {
+            if (!cancelled && token) {
+                setResolvedToken(token);
+            }
+        });
+        return () => { cancelled = true; };
+    }, [service]);
 
     // Fetch company data if not provided (fallback)
     useEffect(() => {
@@ -56,7 +73,7 @@ const ServiceReceipt = ({ service, onClose, company: companyProp, darkMode }) =>
         origin = 'https://app.cubiservicios.lat';
     }
 
-    const publicUrl = `${origin}${basePath}#/track/${service.token}`;
+    const publicUrl = resolvedToken ? `${origin}${basePath}#/track/${resolvedToken}` : '';
 
     const remaining = (service.total || 0) - (service.anticipo || 0);
 
@@ -203,14 +220,18 @@ const ServiceReceipt = ({ service, onClose, company: companyProp, darkMode }) =>
                         <div className="text-center">
                             <p className="font-bold mb-1">Escanear para seguimiento:</p>
                             <div className="flex justify-center p-1 bg-white mb-2">
-                                <QRCodeSVG
-                                    value={publicUrl}
-                                    size={100}
-                                    level="M"
-                                    includeMargin={false}
-                                />
+                                {publicUrl ? (
+                                    <QRCodeSVG
+                                        value={publicUrl}
+                                        size={100}
+                                        level="M"
+                                        includeMargin={false}
+                                    />
+                                ) : (
+                                    <span className="text-[9px] text-gray-500">Generando QR...</span>
+                                )}
                             </div>
-                            <p className="text-[8px] break-all">{service.token}</p>
+                            <p className="text-[8px] break-all">{resolvedToken || 'Sin token'}</p>
                         </div>
 
                         {/* Footer Disclaimer */}

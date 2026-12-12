@@ -49,6 +49,11 @@ const PublicRepairTracking = () => {
             if (token.includes('&')) {
                 token = token.split('&')[0];
             }
+
+            token = token.trim();
+            if (!token || ['null', 'undefined'].includes(token.toLowerCase())) {
+                token = null;
+            }
         }
 
         // Debugging log (visible in console)
@@ -160,7 +165,15 @@ const PublicRepairTracking = () => {
             if (rpcError) {
                 console.error('RPC Error:', rpcError);
                 // Fallback to direct query if RPC fails (e.g. not deployed yet)
-                const tables = ['servicios_pc', 'servicios_impresoras', 'servicios_celulares', 'recepciones'];
+                const tables = [
+                    'servicios_pc',
+                    'servicios_impresoras',
+                    'servicios_celulares',
+                    'servicios_cctv',
+                    'servicios_redes',
+                    'servicios_cercos_electricos',
+                    'recepciones'
+                ];
 
                 for (const table of tables) {
                     const { data: tableData, error: tableError } = await supabase
@@ -182,16 +195,21 @@ const PublicRepairTracking = () => {
                 serviceData = data;
             }
 
-            // Normalización de campos para la tabla 'recepciones' u otras que tengan nombres distintos
+            // Normalización de campos para las distintas tablas de servicios (PC, CCTV, Redes, Cercos, Recepciones, etc.)
             if (serviceData) {
-                // Si no tiene orden_numero, usa folio o el id
-                serviceData.orden_numero = serviceData.orden_numero || serviceData.folio || serviceData.id || 'N/A';
-                // La tabla recepciones NO tiene columna status. Le asignamos "recibido" por defecto.
-                serviceData.status = serviceData.status || 'recibido';
+                // Si no tiene orden_numero, usa servicio_numero, folio o el id
+                serviceData.orden_numero = serviceData.orden_numero || serviceData.servicio_numero || serviceData.folio || serviceData.id || 'N/A';
+                // Cercos usa 'estatus' y recepciones no tiene columna status
+                serviceData.status = serviceData.status || serviceData.estatus || 'recibido';
                 // tecnico viene como 'tecnico' en lugar de 'tecnico_nombre'
                 serviceData.tecnico_nombre = serviceData.tecnico_nombre || serviceData.tecnico || 'Pendiente';
-                // falla_reportada en lugar de problema_reportado
-                serviceData.problema_reportado = serviceData.problema_reportado || serviceData.falla_reportada;
+                // Campos de diagnóstico/falla (CCTV guarda algunos en contenido_dinamico)
+                serviceData.problema_reportado = serviceData.problema_reportado || serviceData.falla_reportada || serviceData.contenido_dinamico?.problema_reportado;
+                serviceData.diagnostico_tecnico = serviceData.diagnostico_tecnico || serviceData.diagnostico || serviceData.contenido_dinamico?.diagnostico_tecnico;
+                serviceData.trabajo_realizado = serviceData.trabajo_realizado || serviceData.contenido_dinamico?.trabajo_realizado;
+                serviceData.equipo_tipo = serviceData.equipo_tipo || serviceData.sistema_tipo || serviceData.tipo_servicio || 'Equipo';
+                serviceData.equipo_modelo = serviceData.equipo_modelo || serviceData.sistema_modelo || serviceData.marca_principal || 'N/A';
+                serviceData.equipo_serie = serviceData.equipo_serie || serviceData.equipo_imei || 'No reg.';
             }
 
             setService(serviceData);

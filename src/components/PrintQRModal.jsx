@@ -1,12 +1,34 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { X, Download, QrCode as QrCodeIcon, Printer } from 'lucide-react';
+import { X, Download, QrCode as QrCodeIcon, Printer, Loader } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import { downloadPDF, downloadImageBase64 } from '../utils/downloadHelper';
+import { supabase } from '../../utils/supabase';
+import { getValidServiceToken, ensureServiceToken } from '../utils/token';
 
 const PrintQRModal = ({ service, onClose, darkMode }) => {
     const qrRef = useRef(null);
     const [isGenerating, setIsGenerating] = useState(false);
+    const [resolvedToken, setResolvedToken] = useState(() => getValidServiceToken(service));
+    const [resolvingToken, setResolvingToken] = useState(() => !getValidServiceToken(service));
+
+    useEffect(() => {
+        let cancelled = false;
+        const existing = getValidServiceToken(service);
+        if (existing) {
+            setResolvedToken(existing);
+            setResolvingToken(false);
+            return;
+        }
+        setResolvingToken(true);
+        ensureServiceToken(service, supabase).then((token) => {
+            if (!cancelled) {
+                setResolvedToken(token);
+                setResolvingToken(false);
+            }
+        });
+        return () => { cancelled = true; };
+    }, [service]);
 
     // Get base path from document base or default to /CotizappWeb/
     const basePath = document.querySelector('base')?.getAttribute('href') || '/CotizappWeb/';
@@ -18,7 +40,7 @@ const PrintQRModal = ({ service, onClose, darkMode }) => {
     }
 
     // Use Hash Routing for GitHub Pages compatibility
-    const publicUrl = `${origin}${basePath}#/track/${service.token}`;
+    const publicUrl = resolvedToken ? `${origin}${basePath}#/track/${resolvedToken}` : '';
 
     const handleDownload = async () => {
         if (!qrRef.current) return;
@@ -102,21 +124,32 @@ const PrintQRModal = ({ service, onClose, darkMode }) => {
                 <div className="p-8 flex flex-col items-center justify-center space-y-6">
                     <div 
                         ref={qrRef} 
-                        className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col items-center justify-center"
+                        className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col items-center justify-center min-h-[268px] min-w-[268px]"
                     >
-                        <QRCodeSVG
-                            value={publicUrl}
-                            size={220}
-                            level="H"
-                        />
+                        {resolvingToken ? (
+                            <div className="flex flex-col items-center gap-2 text-slate-500 text-xs">
+                                <Loader className="w-6 h-6 animate-spin text-blue-600" />
+                                <span>Generando token...</span>
+                            </div>
+                        ) : publicUrl ? (
+                            <QRCodeSVG
+                                value={publicUrl}
+                                size={220}
+                                level="H"
+                            />
+                        ) : (
+                            <p className="text-xs text-red-500 text-center font-medium">
+                                Este servicio no tiene un token válido. Guarda o recarga el servicio para generar el QR.
+                            </p>
+                        )}
                     </div>
 
                     {/* Actions */}
                     <div className="flex items-center gap-4 w-full">
                         <button
                             onClick={handleDownload}
-                            disabled={isGenerating}
-                            className={`flex-1 py-3 px-4 rounded-xl font-bold flex items-center justify-center gap-2 transition-all ${
+                            disabled={isGenerating || resolvingToken || !publicUrl}
+                            className={`flex-1 py-3 px-4 rounded-xl font-bold flex items-center justify-center gap-2 transition-all disabled:opacity-50 ${
                                 darkMode 
                                 ? 'bg-slate-700 text-white hover:bg-slate-600' 
                                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -127,7 +160,8 @@ const PrintQRModal = ({ service, onClose, darkMode }) => {
                         </button>
                         <button
                             onClick={handlePrint}
-                            className="flex-1 py-3 px-4 rounded-xl font-bold flex items-center justify-center gap-2 transition-all bg-blue-600 text-white hover:bg-blue-700 shadow-md hover:shadow-lg"
+                            disabled={resolvingToken || !publicUrl}
+                            className="flex-1 py-3 px-4 rounded-xl font-bold flex items-center justify-center gap-2 transition-all bg-blue-600 text-white hover:bg-blue-700 shadow-md hover:shadow-lg disabled:opacity-50"
                         >
                             <Printer className="w-5 h-5" />
                             Imprimir

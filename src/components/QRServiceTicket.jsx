@@ -5,11 +5,28 @@ import { supabase } from '../../utils/supabase';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 import { downloadPDF, downloadImageBase64 } from '../utils/downloadHelper';
+import { getValidServiceToken, ensureServiceToken } from '../utils/token';
 
 const QRServiceTicket = ({ service, user, company: companyProp, onClose, darkMode }) => {
     const ticketRef = useRef(null);
     const [company, setCompany] = useState(companyProp || null);
     const [isGenerating, setIsGenerating] = useState(false);
+    const [resolvedToken, setResolvedToken] = useState(() => getValidServiceToken(service));
+
+    useEffect(() => {
+        let cancelled = false;
+        const existing = getValidServiceToken(service);
+        if (existing) {
+            setResolvedToken(existing);
+            return;
+        }
+        ensureServiceToken(service, supabase).then((token) => {
+            if (!cancelled && token) {
+                setResolvedToken(token);
+            }
+        });
+        return () => { cancelled = true; };
+    }, [service]);
 
     useEffect(() => {
         if (!companyProp) {
@@ -47,7 +64,7 @@ const QRServiceTicket = ({ service, user, company: companyProp, onClose, darkMod
     }
 
     // Use Hash Routing for GitHub Pages compatibility
-    const publicUrl = `${origin}${basePath}#/track/${service.token}`;
+    const publicUrl = resolvedToken ? `${origin}${basePath}#/track/${resolvedToken}` : '';
 
     const parseDate = (dateString) => {
         if (!dateString) return new Date();
@@ -288,12 +305,18 @@ const QRServiceTicket = ({ service, user, company: companyProp, onClose, darkMod
 
                                 {/* QR Code */}
                                 <div className="flex flex-col items-center justify-center pt-4 pb-2">
-                                    <QRCodeSVG
-                                        value={publicUrl}
-                                        size={180}
-                                        level="H"
-                                        className="mb-3"
-                                    />
+                                    {publicUrl ? (
+                                        <QRCodeSVG
+                                            value={publicUrl}
+                                            size={180}
+                                            level="H"
+                                            className="mb-3"
+                                        />
+                                    ) : (
+                                        <p className="text-xs text-red-500 text-center mb-3">
+                                            Generando código QR de seguimiento...
+                                        </p>
+                                    )}
                                     <p className="text-gray-500 text-xs font-bold text-center">
                                         Escanee para ver el estado de su equipo
                                     </p>

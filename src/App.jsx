@@ -9324,6 +9324,7 @@ const App = () => {
             }
 
             if (editingElectricFenceService === 'new') {
+                payload.token = payload.token || generateToken();
                 ({ data, error } = await supabase.from('servicios_cercos_electricos').insert([payload]).select().single());
             } else {
                 ({ data, error } = await supabase.from('servicios_cercos_electricos').update(payload).eq('id', editingElectricFenceService.id).select().single());
@@ -9467,6 +9468,7 @@ const App = () => {
                 const payload = {
                     user_id: session.user.id,
                     servicio_numero: newOrden,
+                    token: generateToken(),
                     servicio_fecha: payloadData.fecha,
                     servicio_hora: new Date().toLocaleTimeString('en-GB', { hour12: false }),
                     cliente_nombre: payloadData.cliente_nombre,
@@ -9860,6 +9862,7 @@ const App = () => {
                     ...strictPayload,
                     user_id: session.user.id,
                     orden_numero: newOrden,
+                    token: generateToken(),
                 };
 
                 const result = await supabase

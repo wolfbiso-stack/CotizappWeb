@@ -1189,6 +1189,7 @@ Observaciones: ${solicitud.observaciones || 'Ninguna'}`;
                         clients={clients}
                         quotations={quotations}
                         services={services}
+                        solicitudes={solicitudes}
                         errorMessage={cfdiError}
                         onCfdiUpdated={(updated) => {
                             setCfdiList((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));

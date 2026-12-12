@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { createQuoteApi } from './publicQuote';
+import { createQuoteApi, TOKEN_PATTERN } from './publicQuote';
 
 // Deliberately independent of the private dashboard session.
 const url = import.meta.env.VITE_SUPABASE_URL;
@@ -9,7 +9,7 @@ export const publicQuoteApi = createQuoteApi(url && key ? createClient(url, key,
 }) : null);
 
 publicQuoteApi.trackEventKeepAlive = function(token, sessionId, evento, duracionSegundos, dispositivo, metadata = {}) {
-    if (!url || !key || !token || !/^[a-f0-9]{64}$/.test(token)) return;
+    if (!url || !key || !token || !TOKEN_PATTERN.test(token)) return;
     try {
         fetch(`${url}/rest/v1/rpc/registrar_evento_cotizacion_publica`, {
             method: 'POST',
