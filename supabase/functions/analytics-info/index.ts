@@ -424,5 +424,404 @@ serve(async (req) => {
     });
   }
 
+  // ==================== INFORMES SUPABASE: LISTA DE USUARIOS ====================
+  if (action === "supabase_users") {
+    const safeUserIdCounts = async (table: string): Promise<Map<string, number>> => {
+      const map = new Map<string, number>();
+      const pageSize = 1000;
+      try {
+        for (let page = 0; page < 50; page++) {
+          const from = page * pageSize;
+          const to = from + pageSize - 1;
+          const { data, error } = await supabase
+            .from(table)
+            .select("user_id")
+            .range(from, to);
+          if (error || !data || data.length === 0) break;
+          for (const row of data as Array<{ user_id?: string | null }>) {
+            if (!row.user_id) continue;
+            map.set(row.user_id, (map.get(row.user_id) || 0) + 1);
+          }
+          if (data.length < pageSize) break;
+        }
+      } catch {
+        // Ignorar tabla faltante
+      }
+      return map;
+    };
+
+    const [
+      authRes,
+      profilesRes,
+      configsRes,
+      cotizacionesMap,
+      pcMap,
+      celMap,
+      impMap,
+      redMap,
+      cctvMap,
+      cercoMap,
+      clientesMap,
+      productosMap,
+      notasMap,
+      citasMap,
+      garantiasMap,
+    ] = await Promise.all([
+      supabase.auth.admin.listUsers({ page: 1, perPage: 1000 }),
+      supabase.from("profiles").select("*"),
+      supabase.from("configuracion_empresa").select("*"),
+      safeUserIdCounts("cotizaciones"),
+      safeUserIdCounts("servicios_pc"),
+      safeUserIdCounts("servicios_celulares"),
+      safeUserIdCounts("servicios_impresoras"),
+      safeUserIdCounts("servicios_redes"),
+      safeUserIdCounts("servicios_cctv"),
+      safeUserIdCounts("servicios_cercos_electricos"),
+      safeUserIdCounts("clientes"),
+      safeUserIdCounts("productos"),
+      safeUserIdCounts("notas_venta"),
+      safeUserIdCounts("citas"),
+      safeUserIdCounts("garantias_dispositivos"),
+    ]);
+
+    if (authRes.error) {
+      console.error("analytics-info listUsers error:", authRes.error);
+      return jsonResponse({ error: "Error al listar usuarios de Supabase." }, 500);
+    }
+
+    const profilesById = new Map<string, Record<string, unknown>>();
+    for (const p of (profilesRes.data || []) as Array<Record<string, unknown>>) {
+      if (typeof p.id === "string") profilesById.set(p.id, p);
+    }
+
+    const configByUser = new Map<string, Record<string, unknown>>();
+    for (const c of (configsRes.data || []) as Array<Record<string, unknown>>) {
+      if (typeof c.user_id === "string") configByUser.set(c.user_id, c);
+    }
+
+    const nowMs = Date.now();
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+
+    const users = (authRes.data?.users || []).map((u) => {
+      const profile = profilesById.get(u.id) || {};
+      const empresa = configByUser.get(u.id) || {};
+      const isPremium = Boolean(profile.is_premium);
+      const trialStart = typeof profile.trial_start === "string" ? profile.trial_start : u.created_at;
+      const trialActive = trialStart ? new Date(trialStart).getTime() + sevenDaysMs > nowMs : false;
+      const subscriptionStatus = isPremium ? "premium" : trialActive ? "trial_active" : "trial_expired";
+
+      const servicesCount =
+        (pcMap.get(u.id) || 0) +
+        (celMap.get(u.id) || 0) +
+        (impMap.get(u.id) || 0) +
+        (redMap.get(u.id) || 0) +
+        (cctvMap.get(u.id) || 0) +
+        (cercoMap.get(u.id) || 0);
+
+      return {
+        id: u.id,
+        email: u.email || (typeof profile.email === "string" ? profile.email : ""),
+        created_at: u.created_at,
+        last_sign_in_at: u.last_sign_in_at || null,
+        email_confirmed_at: u.email_confirmed_at || null,
+        provider: u.app_metadata?.provider || "email",
+        role: typeof profile.role === "string" ? profile.role : "user",
+        is_premium: isPremium,
+        trial_start: trialStart || null,
+        subscription_status: subscriptionStatus,
+        company_name:
+          typeof empresa.nombre === "string"
+            ? empresa.nombre
+            : typeof empresa.nombre_empresa === "string"
+            ? empresa.nombre_empresa
+            : null,
+        company_phone: typeof empresa.telefono === "string" ? empresa.telefono : null,
+        counts: {
+          cotizaciones: cotizacionesMap.get(u.id) || 0,
+          servicios: servicesCount,
+          clientes: clientesMap.get(u.id) || 0,
+          productos: productosMap.get(u.id) || 0,
+          notas_venta: notasMap.get(u.id) || 0,
+          citas: citasMap.get(u.id) || 0,
+          garantias: garantiasMap.get(u.id) || 0,
+        },
+      };
+    });
+
+    // Ordenar: más recientes o con última actividad primero
+    users.sort((a, b) => {
+      const aTime = new Date(a.last_sign_in_at || a.created_at || 0).getTime();
+      const bTime = new Date(b.last_sign_in_at || b.created_at || 0).getTime();
+      return bTime - aTime;
+    });
+
+    const totals = users.reduce(
+      (acc, u) => {
+        acc.totalUsers += 1;
+        if (u.subscription_status === "premium") acc.premiumUsers += 1;
+        else if (u.subscription_status === "trial_active") acc.trialActiveUsers += 1;
+        else acc.trialExpiredUsers += 1;
+        acc.totalCotizaciones += u.counts.cotizaciones;
+        acc.totalServicios += u.counts.servicios;
+        acc.totalNotasVenta += u.counts.notas_venta;
+        acc.totalClientes += u.counts.clientes;
+        return acc;
+      },
+      {
+        totalUsers: 0,
+        premiumUsers: 0,
+        trialActiveUsers: 0,
+        trialExpiredUsers: 0,
+        totalCotizaciones: 0,
+        totalServicios: 0,
+        totalNotasVenta: 0,
+        totalClientes: 0,
+      }
+    );
+
+    return jsonResponse({
+      ok: true,
+      generatedAt: new Date().toISOString(),
+      totals,
+      users,
+    });
+  }
+
+  // ==================== INFORMES SUPABASE: DETALLE DE UN USUARIO ====================
+  if (action === "supabase_user_detail") {
+    const userId = typeof body.userId === "string" ? body.userId.trim() : "";
+    if (!userId || !/^[0-9a-f-]{36}$/i.test(userId)) {
+      return jsonResponse({ error: "ID de usuario inválido." }, 400);
+    }
+
+    const safeUserRows = async (table: string, limit = 1000): Promise<Array<Record<string, unknown>>> => {
+      try {
+        const { data, error } = await supabase
+          .from(table)
+          .select("*")
+          .eq("user_id", userId)
+          .range(0, limit - 1);
+        if (error || !data) return [];
+        return data as Array<Record<string, unknown>>;
+      } catch {
+        return [];
+      }
+    };
+
+    const [
+      authUserRes,
+      profileRes,
+      configRows,
+      cotizaciones,
+      serviciosPc,
+      serviciosCelulares,
+      serviciosImpresoras,
+      serviciosRedes,
+      serviciosCctv,
+      serviciosCercos,
+      clientes,
+      productos,
+      notasVenta,
+      citas,
+      garantias,
+      fotosRows,
+    ] = await Promise.all([
+      supabase.auth.admin.getUserById(userId),
+      supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
+      safeUserRows("configuracion_empresa", 5),
+      safeUserRows("cotizaciones", 400),
+      safeUserRows("servicios_pc", 300),
+      safeUserRows("servicios_celulares", 300),
+      safeUserRows("servicios_impresoras", 300),
+      safeUserRows("servicios_redes", 300),
+      safeUserRows("servicios_cctv", 300),
+      safeUserRows("servicios_cercos_electricos", 300),
+      safeUserRows("clientes", 400),
+      safeUserRows("productos", 400),
+      safeUserRows("notas_venta", 300),
+      safeUserRows("citas", 300),
+      safeUserRows("garantias_dispositivos", 300),
+      safeUserRows("servicio_fotos", 1000),
+    ]);
+
+    if (authUserRes.error || !authUserRes.data?.user) {
+      return jsonResponse({ error: "Usuario no encontrado." }, 404);
+    }
+
+    const u = authUserRes.data.user;
+    const profile = (profileRes.data || {}) as Record<string, unknown>;
+    const empresa = configRows[0] || null;
+
+    const sortByRecent = (rows: Array<Record<string, unknown>>) =>
+      [...rows].sort((a, b) => {
+        const aVal = String(a.created_at || a.fecha || a.updated_at || "");
+        const bVal = String(b.created_at || b.fecha || b.updated_at || "");
+        return bVal.localeCompare(aVal);
+      });
+
+    const tagService = (rows: Array<Record<string, unknown>>, tipo: string, table: string) =>
+      rows.map((r) => ({ ...r, _tipo_servicio: tipo, _table: table }));
+
+    const servicios = sortByRecent([
+      ...tagService(serviciosPc, "PC / Laptop", "servicios_pc"),
+      ...tagService(serviciosCelulares, "Celular", "servicios_celulares"),
+      ...tagService(serviciosImpresoras, "Impresora", "servicios_impresoras"),
+      ...tagService(serviciosRedes, "Redes", "servicios_redes"),
+      ...tagService(serviciosCctv, "CCTV", "servicios_cctv"),
+      ...tagService(serviciosCercos, "Cerco Eléctrico", "servicios_cercos_electricos"),
+    ]);
+
+    const sortedCotizacionesBase = sortByRecent(cotizaciones);
+
+    // Compatibilidad con versión anterior de la app:
+    // si alguna cotización tiene `articulos` vacío, consultar `articulos_cotizacion`
+    const emptyQuoteIds = sortedCotizacionesBase
+      .filter((c) => {
+        const a = c.articulos;
+        if (!a) return true;
+        if (Array.isArray(a)) return a.length === 0;
+        if (typeof a === "string") {
+          const t = a.trim();
+          return !t || t === "[]" || t === "null";
+        }
+        return false;
+      })
+      .map((c) => c.id)
+      .filter((id) => id !== null && id !== undefined);
+
+    const legacyArticulosByQuoteId = new Map<string, unknown>();
+    if (emptyQuoteIds.length > 0) {
+      try {
+        // Consultar en bloques de 200 IDs por si un usuario tiene muchas cotizaciones legacy
+        const chunkSize = 200;
+        const legacyRows: Array<Record<string, unknown>> = [];
+        for (let i = 0; i < emptyQuoteIds.length; i += chunkSize) {
+          const chunk = emptyQuoteIds.slice(i, i + chunkSize);
+          const { data: rows, error } = await supabase
+            .from("articulos_cotizacion")
+            .select("*")
+            .in("cotizacion_id", chunk)
+            .range(0, 999);
+          if (!error && rows && rows.length > 0) {
+            legacyRows.push(...(rows as Array<Record<string, unknown>>));
+          }
+        }
+
+        // Agrupar filas por cotizacion_id
+        const grouped = new Map<string, Array<Record<string, unknown>>>();
+        for (const r of legacyRows) {
+          const qid = String(r.cotizacion_id ?? "");
+          if (!qid) continue;
+          const arr = grouped.get(qid) || [];
+          arr.push(r);
+          grouped.set(qid, arr);
+        }
+
+        for (const [qid, rows] of grouped.entries()) {
+          // Caso 1: la fila tiene columna `articulos` (JSONB/array/string) con los artículos
+          const firstWithArticulos = rows.find((r) => r.articulos !== null && r.articulos !== undefined);
+          if (firstWithArticulos && (Array.isArray(firstWithArticulos.articulos) || typeof firstWithArticulos.articulos === "string" || typeof firstWithArticulos.articulos === "object")) {
+            legacyArticulosByQuoteId.set(qid, firstWithArticulos.articulos);
+          } else {
+            // Caso 2: cada fila de articulos_cotizacion es un artículo individual
+            legacyArticulosByQuoteId.set(qid, rows);
+          }
+        }
+      } catch {
+        // Si la tabla articulos_cotizacion no existe en algún entorno, continuar sin error
+      }
+    }
+
+    const sortedCotizaciones = sortedCotizacionesBase.map((c) => {
+      const legacy = legacyArticulosByQuoteId.get(String(c.id));
+      if (legacy !== undefined) {
+        return { ...c, articulos: legacy, _articulos_source: "articulos_cotizacion" };
+      }
+      return c;
+    });
+
+    const sortedNotas = sortByRecent(notasVenta);
+    const sortedClientes = sortByRecent(clientes);
+    const sortedProductos = sortByRecent(productos);
+    const sortedCitas = sortByRecent(citas);
+    const sortedGarantias = sortByRecent(garantias);
+
+    const toNum = (v: unknown) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : 0;
+    };
+
+    const cotizacionesTotalMonto = sortedCotizaciones.reduce((s, c) => s + toNum(c.total), 0);
+    const cotizacionesAceptadas = sortedCotizaciones.filter(
+      (c) => String(c.aceptada_rechazada || "").toLowerCase() === "aceptada"
+    ).length;
+    const cotizacionesRechazadas = sortedCotizaciones.filter(
+      (c) => String(c.aceptada_rechazada || "").toLowerCase() === "rechazada"
+    ).length;
+
+    const serviciosTotalMonto = servicios.reduce(
+      (s, srv) => s + toNum(srv.total ?? srv.costo_total ?? srv.precio_total ?? srv.presupuesto),
+      0
+    );
+    const notasTotalMonto = sortedNotas.reduce((s, n) => s + toNum(n.total), 0);
+
+    const isPremium = Boolean(profile.is_premium);
+    const trialStart = typeof profile.trial_start === "string" ? profile.trial_start : u.created_at;
+    const trialActive = trialStart
+      ? new Date(trialStart).getTime() + 7 * 24 * 60 * 60 * 1000 > Date.now()
+      : false;
+
+    return jsonResponse({
+      ok: true,
+      generatedAt: new Date().toISOString(),
+      user: {
+        id: u.id,
+        email: u.email || "",
+        created_at: u.created_at,
+        last_sign_in_at: u.last_sign_in_at || null,
+        email_confirmed_at: u.email_confirmed_at || null,
+        phone: u.phone || null,
+        provider: u.app_metadata?.provider || "email",
+        user_metadata: u.user_metadata || {},
+        profile,
+        empresa,
+        subscription_status: isPremium ? "premium" : trialActive ? "trial_active" : "trial_expired",
+      },
+      metrics: {
+        cotizacionesCount: sortedCotizaciones.length,
+        cotizacionesAceptadas,
+        cotizacionesRechazadas,
+        cotizacionesTotalMonto,
+        serviciosCount: servicios.length,
+        serviciosTotalMonto,
+        serviciosPorTipo: {
+          pc: serviciosPc.length,
+          celulares: serviciosCelulares.length,
+          impresoras: serviciosImpresoras.length,
+          redes: serviciosRedes.length,
+          cctv: serviciosCctv.length,
+          cercos: serviciosCercos.length,
+        },
+        clientesCount: sortedClientes.length,
+        productosCount: sortedProductos.length,
+        notasVentaCount: sortedNotas.length,
+        notasTotalMonto,
+        citasCount: sortedCitas.length,
+        garantiasCount: sortedGarantias.length,
+        fotosCount: fotosRows.length,
+      },
+      data: {
+        cotizaciones: sortedCotizaciones,
+        servicios,
+        clientes: sortedClientes,
+        productos: sortedProductos,
+        notas_venta: sortedNotas,
+        citas: sortedCitas,
+        garantias: sortedGarantias,
+        fotos: fotosRows,
+      },
+    });
+  }
+
   return jsonResponse({ error: "Acción no soportada" }, 400);
 });

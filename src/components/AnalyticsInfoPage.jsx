@@ -26,7 +26,9 @@ import {
     ShieldCheck,
     BarChart3,
     Layers,
+    Database,
 } from 'lucide-react';
+import SupabaseReportsTab from './SupabaseReportsTab';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -189,6 +191,7 @@ export default function AnalyticsInfoPage() {
     const [authLoading, setAuthLoading] = useState(false);
     const [authError, setAuthError] = useState('');
 
+    const [activeSection, setActiveSection] = useState('analytics'); // 'analytics' | 'supabase'
     const [range, setRange] = useState('7d');
     const [includeBots, setIncludeBots] = useState(false);
     const [stats, setStats] = useState(null);
@@ -474,53 +477,83 @@ export default function AnalyticsInfoPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                        {/* Selector de rango */}
+                        {/* Pestañas principales */}
                         <div className="flex items-center bg-slate-900 border border-slate-800 rounded-xl p-1">
-                            {RANGE_OPTIONS.map((opt) => (
-                                <button
-                                    key={opt.id}
-                                    onClick={() => setRange(opt.id)}
-                                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                                        range === opt.id
-                                            ? 'bg-sky-600 text-white shadow'
-                                            : 'text-slate-400 hover:text-slate-200'
-                                    }`}
-                                >
-                                    {opt.label}
-                                </button>
-                            ))}
+                            <button
+                                onClick={() => setActiveSection('analytics')}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 ${
+                                    activeSection === 'analytics'
+                                        ? 'bg-sky-600 text-white shadow'
+                                        : 'text-slate-400 hover:text-slate-200'
+                                }`}
+                            >
+                                <BarChart3 className="w-3.5 h-3.5" />
+                                Analítica Web
+                            </button>
+                            <button
+                                onClick={() => setActiveSection('supabase')}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 ${
+                                    activeSection === 'supabase'
+                                        ? 'bg-sky-600 text-white shadow'
+                                        : 'text-slate-400 hover:text-slate-200'
+                                }`}
+                            >
+                                <Database className="w-3.5 h-3.5" />
+                                Informes Supabase
+                            </button>
                         </div>
 
-                        <label className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-300 cursor-pointer select-none">
-                            <input
-                                type="checkbox"
-                                checked={includeBots}
-                                onChange={(e) => setIncludeBots(e.target.checked)}
-                                className="rounded border-slate-600 bg-slate-800 text-sky-500 focus:ring-0"
-                            />
-                            <Bot className="w-3.5 h-3.5 text-slate-400" />
-                            Bots
-                        </label>
+                        {activeSection === 'analytics' && (
+                            <>
+                                {/* Selector de rango */}
+                                <div className="flex items-center bg-slate-900 border border-slate-800 rounded-xl p-1">
+                                    {RANGE_OPTIONS.map((opt) => (
+                                        <button
+                                            key={opt.id}
+                                            onClick={() => setRange(opt.id)}
+                                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                                                range === opt.id
+                                                    ? 'bg-sky-600 text-white shadow'
+                                                    : 'text-slate-400 hover:text-slate-200'
+                                            }`}
+                                        >
+                                            {opt.label}
+                                        </button>
+                                    ))}
+                                </div>
 
-                        <button
-                            onClick={() => fetchStats(token, range, includeBots)}
-                            disabled={loadingStats}
-                            className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-200 flex items-center gap-1.5 transition"
-                            title="Actualizar datos"
-                        >
-                            <RefreshCw className={`w-3.5 h-3.5 ${loadingStats ? 'animate-spin text-sky-400' : ''}`} />
-                            Actualizar
-                        </button>
+                                <label className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-300 cursor-pointer select-none">
+                                    <input
+                                        type="checkbox"
+                                        checked={includeBots}
+                                        onChange={(e) => setIncludeBots(e.target.checked)}
+                                        className="rounded border-slate-600 bg-slate-800 text-sky-500 focus:ring-0"
+                                    />
+                                    <Bot className="w-3.5 h-3.5 text-slate-400" />
+                                    Bots
+                                </label>
 
-                        <button
-                            onClick={exportCsv}
-                            disabled={!filteredVisits.length}
-                            className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-800 text-xs font-semibold text-slate-200 flex items-center gap-1.5 transition"
-                            title="Exportar visitas a CSV"
-                        >
-                            <Download className="w-3.5 h-3.5" />
-                            CSV
-                        </button>
+                                <button
+                                    onClick={() => fetchStats(token, range, includeBots)}
+                                    disabled={loadingStats}
+                                    className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-200 flex items-center gap-1.5 transition"
+                                    title="Actualizar datos"
+                                >
+                                    <RefreshCw className={`w-3.5 h-3.5 ${loadingStats ? 'animate-spin text-sky-400' : ''}`} />
+                                    Actualizar
+                                </button>
+
+                                <button
+                                    onClick={exportCsv}
+                                    disabled={!filteredVisits.length}
+                                    className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-800 text-xs font-semibold text-slate-200 flex items-center gap-1.5 transition"
+                                    title="Exportar visitas a CSV"
+                                >
+                                    <Download className="w-3.5 h-3.5" />
+                                    CSV
+                                </button>
+                            </>
+                        )}
 
                         <button
                             onClick={handleLogout}
@@ -534,7 +567,18 @@ export default function AnalyticsInfoPage() {
             </header>
 
             <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
-                {statsError && (
+                {activeSection === 'supabase' ? (
+                    <SupabaseReportsTab
+                        token={token}
+                        callAnalyticsApi={callAnalyticsApi}
+                        onUnauthorized={() => {
+                            handleLogout();
+                            setAuthError('Tu sesión expiró. Ingresa la contraseña nuevamente.');
+                        }}
+                    />
+                ) : (
+                    <>
+                        {statsError && (
                     <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm">
                         {statsError}
                     </div>
@@ -949,6 +993,8 @@ export default function AnalyticsInfoPage() {
                         </table>
                     </div>
                 </div>
+                    </>
+                )}
             </main>
         </div>
     );
