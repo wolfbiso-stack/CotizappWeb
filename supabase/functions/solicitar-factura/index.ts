@@ -6,6 +6,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.0";
+import satCatalogData from "../_shared/satUsoCfdiCatalog.json" with { type: "json" };
 
 // Encabezados CORS universales
 export const corsHeaders = {
@@ -15,62 +16,47 @@ export const corsHeaders = {
 };
 
 // ------------------------------------------------------------------------------
-// CATÁLOGOS SAT CFDI 4.0
+// CATÁLOGOS SAT CFDI 4.0 (cargados desde ../_shared/satUsoCfdiCatalog.json)
 // ------------------------------------------------------------------------------
-interface SatCatalogItem {
-  descripcion: string;
+interface SatRegimenItem {
+  code: string;
+  name: string;
   fisica: boolean;
   moral: boolean;
 }
 
-const REGIMENES_FISCALES: Record<string, SatCatalogItem> = {
-  "601": { descripcion: "General de Ley Personas Morales", fisica: false, moral: true },
-  "603": { descripcion: "Personas Morales con Fines no Lucrativos", fisica: false, moral: true },
-  "605": { descripcion: "Sueldos y Salarios e Ingresos Asimilados a Salarios", fisica: true, moral: false },
-  "606": { descripcion: "Arrendamiento", fisica: true, moral: false },
-  "607": { descripcion: "Régimen de Enajenación o Adquisición de Bienes", fisica: true, moral: false },
-  "608": { descripcion: "Demás ingresos", fisica: true, moral: false },
-  "610": { descripcion: "Residentes en el Extranjero sin Establecimiento Permanente en México", fisica: true, moral: true },
-  "611": { descripcion: "Ingresos por Dividendos (socios y accionistas)", fisica: true, moral: false },
-  "612": { descripcion: "Personas Físicas con Actividades Empresariales y Profesionales", fisica: true, moral: false },
-  "614": { descripcion: "Ingresos por intereses", fisica: true, moral: false },
-  "615": { descripcion: "Régimen de los ingresos por obtención de premios", fisica: true, moral: false },
-  "616": { descripcion: "Sin obligaciones fiscales", fisica: true, moral: false },
-  "620": { descripcion: "Sociedades Cooperativas de Producción que optan por diferir sus ingresos", fisica: false, moral: true },
-  "621": { descripcion: "Incorporación Fiscal", fisica: true, moral: false },
-  "622": { descripcion: "Actividades Agrícolas, Ganaderas, Silvícolas y Pesqueras", fisica: true, moral: true },
-  "623": { descripcion: "Opcional para Grupos de Sociedades", fisica: false, moral: true },
-  "624": { descripcion: "Coordinados", fisica: false, moral: true },
-  "625": { descripcion: "Régimen de las Actividades Empresariales con ingresos a través de Plataformas Tecnológicas", fisica: true, moral: false },
-  "626": { descripcion: "Régimen Simplificado de Confianza (RESICO)", fisica: true, moral: true },
-};
+interface SatUsoItem {
+  code: string;
+  name: string;
+  fisica: boolean;
+  moral: boolean;
+  regimenesReceptor: string[];
+  tiposComprobante: string[];
+}
 
-const USOS_CFDI: Record<string, SatCatalogItem> = {
-  "G01": { descripcion: "Adquisición de mercancías", fisica: true, moral: true },
-  "G02": { descripcion: "Devoluciones, descuentos o bonificaciones", fisica: true, moral: true },
-  "G03": { descripcion: "Gastos en general", fisica: true, moral: true },
-  "I01": { descripcion: "Construcciones", fisica: true, moral: true },
-  "I02": { descripcion: "Mobiliario y equipo de oficina por inversiones", fisica: true, moral: true },
-  "I03": { descripcion: "Equipo de transporte", fisica: true, moral: true },
-  "I04": { descripcion: "Equipo de cómputo y accesorios", fisica: true, moral: true },
-  "I05": { descripcion: "Dados, troqueles, moldes, matrices y herramental", fisica: true, moral: true },
-  "I06": { descripcion: "Comunicaciones telefónicas", fisica: true, moral: true },
-  "I07": { descripcion: "Comunicaciones satelitales", fisica: true, moral: true },
-  "I08": { descripcion: "Otra maquinaria y equipo", fisica: true, moral: true },
-  "D01": { descripcion: "Honorarios médicos, dentales y gastos hospitalarios", fisica: true, moral: false },
-  "D02": { descripcion: "Gastos médicos por incapacidad o discapacidad", fisica: true, moral: false },
-  "D03": { descripcion: "Gastos funerales", fisica: true, moral: false },
-  "D04": { descripcion: "Donativos", fisica: true, moral: false },
-  "D05": { descripcion: "Intereses reales efectivamente pagados por créditos hipotecarios", fisica: true, moral: false },
-  "D06": { descripcion: "Aportaciones voluntarias al SAR", fisica: true, moral: false },
-  "D07": { descripcion: "Primas por seguros de gastos médicos", fisica: true, moral: false },
-  "D08": { descripcion: "Gastos de transportación escolar obligatoria", fisica: true, moral: false },
-  "D09": { descripcion: "Depósitos en cuentas personales especiales para el ahorro", fisica: true, moral: false },
-  "D10": { descripcion: "Pagos por servicios educativos (colegiaturas)", fisica: true, moral: false },
-  "S01": { descripcion: "Sin efectos fiscales", fisica: true, moral: true },
-  "CP01": { descripcion: "Pagos", fisica: true, moral: true },
-  "CN01": { descripcion: "Nómina", fisica: true, moral: false },
-};
+const REGIMENES_FISCALES: Record<string, { descripcion: string; fisica: boolean; moral: boolean }> =
+  Object.fromEntries(
+    (satCatalogData.regimenesFiscales as SatRegimenItem[]).map((item) => [
+      item.code,
+      { descripcion: item.name, fisica: item.fisica, moral: item.moral },
+    ])
+  );
+
+const USOS_CFDI: Record<
+  string,
+  { descripcion: string; fisica: boolean; moral: boolean; regimenesReceptor: string[]; tiposComprobante: string[] }
+> = Object.fromEntries(
+  (satCatalogData.usosCfdi as SatUsoItem[]).map((item) => [
+    item.code,
+    {
+      descripcion: item.name,
+      fisica: item.fisica,
+      moral: item.moral,
+      regimenesReceptor: item.regimenesReceptor,
+      tiposComprobante: item.tiposComprobante,
+    },
+  ])
+);
 
 // ------------------------------------------------------------------------------
 // ENVÍO DE EMAIL CON RESEND
@@ -425,8 +411,9 @@ serve(async (req: Request) => {
       }
     }
 
-    const isPersonaMoral = cleanRfc.length === 12;
-    const isPersonaFisica = cleanRfc.length === 13;
+    const isGenericRfc = cleanRfc === "XAXX010101000" || cleanRfc === "XEXX010101000";
+    const isPersonaMoral = !isGenericRfc && cleanRfc.length === 12;
+    const isPersonaFisica = !isGenericRfc && cleanRfc.length === 13;
 
     // 2. Validación de Razón Social / Nombre
     const cleanRazonSocial = typeof razon_social === "string" ? razon_social.trim() : "";
@@ -461,16 +448,33 @@ serve(async (req: Request) => {
       }
     }
 
-    // 5. Validación de Uso de CFDI contra catálogo oficial
+    // 5. Validación de Uso de CFDI contra catálogo oficial SAT CFDI 4.0 (incluyendo matriz Régimen <-> Uso y tipo Ingreso)
     const cleanUso = typeof uso_cfdi === "string" ? uso_cfdi.trim().toUpperCase() : "";
+    const tipoComprobante =
+      typeof body.tipo_comprobante === "string" && body.tipo_comprobante.trim()
+        ? body.tipo_comprobante.trim().toUpperCase()
+        : "I";
+
     if (!cleanUso) {
       errors.uso_cfdi = "La clave de uso de CFDI es obligatoria.";
     } else if (!USOS_CFDI[cleanUso]) {
       errors.uso_cfdi = `El uso de CFDI '${cleanUso}' no es válido según el catálogo oficial SAT CFDI 4.0.`;
     } else {
       const catalogInfo = USOS_CFDI[cleanUso];
-      if (isPersonaMoral && !catalogInfo.moral) {
-        errors.uso_cfdi = `El uso de CFDI '${cleanUso}' (deducción personal) solo aplica para Personas Físicas.`;
+      if (Array.isArray(catalogInfo.tiposComprobante) && !catalogInfo.tiposComprobante.includes(tipoComprobante)) {
+        if (cleanUso === "CP01") {
+          errors.uso_cfdi = "La clave CP01 (Pagos) es exclusiva para CFDI tipo P y no puede utilizarse en facturas de ingreso.";
+        } else if (cleanUso === "CN01") {
+          errors.uso_cfdi = "La clave CN01 (Nómina) es exclusiva para CFDI tipo N y no puede utilizarse en facturas de ingreso.";
+        } else {
+          errors.uso_cfdi = `El uso de CFDI '${cleanUso}' no aplica para comprobantes tipo '${tipoComprobante}'.`;
+        }
+      } else if (isPersonaMoral && !catalogInfo.moral) {
+        errors.uso_cfdi = `El uso de CFDI '${cleanUso}' solo aplica para Personas Físicas según el SAT.`;
+      } else if (isPersonaFisica && !catalogInfo.fisica) {
+        errors.uso_cfdi = `El uso de CFDI '${cleanUso}' solo aplica para Personas Morales según el SAT.`;
+      } else if (cleanRegimen && REGIMENES_FISCALES[cleanRegimen] && !catalogInfo.regimenesReceptor.includes(cleanRegimen)) {
+        errors.uso_cfdi = `El uso de CFDI '${cleanUso} - ${catalogInfo.descripcion}' no es compatible con el régimen fiscal '${cleanRegimen} - ${REGIMENES_FISCALES[cleanRegimen].descripcion}' según el SAT.`;
       }
     }
 
@@ -490,10 +494,11 @@ serve(async (req: Request) => {
 
     // Si existen errores de validación, retornar 422 Unprocessable Entity
     if (Object.keys(errors).length > 0) {
+      const firstError = Object.values(errors)[0] || "Datos de solicitud inválidos.";
       return new Response(
         JSON.stringify({
           success: false,
-          error: "Datos de solicitud inválidos.",
+          error: firstError,
           details: errors,
         }),
         { status: 422, headers: { ...corsHeaders, "Content-Type": "application/json" } }

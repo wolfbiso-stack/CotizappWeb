@@ -1,6 +1,16 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { supabase } from '../../utils/supabase';
 import { formatCurrency } from '../utils/format';
+import { REGIMENES_FISCALES, USOS_CFDI } from '../utils/cfdi/catalogs';
+import {
+    inferTipoPersonaFromRfc,
+    getAvailableRegimenes,
+    getAvailableUsosCfdi,
+    validateUsoCfdiCompatibility,
+    getConceptoSuggestions,
+    evaluateUsoCfdiWarning
+} from '../utils/cfdi/usoCfdiValidator';
+import UsoCfdiSelector from './UsoCfdiSelector';
 import {
     CheckCircle2,
     AlertCircle,
@@ -20,56 +30,6 @@ import {
     DollarSign,
     Lock
 } from 'lucide-react';
-
-// Catálogos oficiales SAT CFDI 4.0
-const REGIMENES_FISCALES = [
-    { code: '601', name: 'General de Ley Personas Morales', moral: true, fisica: false },
-    { code: '603', name: 'Personas Morales con Fines no Lucrativos', moral: true, fisica: false },
-    { code: '605', name: 'Sueldos y Salarios e Ingresos Asimilados a Salarios', moral: false, fisica: true },
-    { code: '606', name: 'Arrendamiento', moral: false, fisica: true },
-    { code: '607', name: 'Régimen de Enajenación o Adquisición de Bienes', moral: false, fisica: true },
-    { code: '608', name: 'Demás ingresos', moral: false, fisica: true },
-    { code: '610', name: 'Residentes en el Extranjero sin Establecimiento Permanente en México', moral: true, fisica: true },
-    { code: '611', name: 'Ingresos por Dividendos (socios y accionistas)', moral: false, fisica: true },
-    { code: '612', name: 'Personas Físicas con Actividades Empresariales y Profesionales', moral: false, fisica: true },
-    { code: '614', name: 'Ingresos por intereses', moral: false, fisica: true },
-    { code: '615', name: 'Régimen de los ingresos por obtención de premios', moral: false, fisica: true },
-    { code: '616', name: 'Sin obligaciones fiscales', moral: false, fisica: true },
-    { code: '620', name: 'Sociedades Cooperativas de Producción que optan por diferir sus ingresos', moral: true, fisica: false },
-    { code: '621', name: 'Incorporación Fiscal (RIF)', moral: false, fisica: true },
-    { code: '622', name: 'Actividades Agrícolas, Ganaderas, Silvícolas y Pesqueras', moral: true, fisica: true },
-    { code: '623', name: 'Opcional para Grupos de Sociedades', moral: true, fisica: false },
-    { code: '624', name: 'Coordinados', moral: true, fisica: false },
-    { code: '625', name: 'Actividades Empresariales con ingresos a través de Plataformas Tecnológicas', moral: false, fisica: true },
-    { code: '626', name: 'Régimen Simplificado de Confianza (RESICO)', moral: true, fisica: true }
-];
-
-const USOS_CFDI = [
-    { code: 'G01', name: 'Adquisición de mercancías', moral: true, fisica: true },
-    { code: 'G02', name: 'Devoluciones, descuentos o bonificaciones', moral: true, fisica: true },
-    { code: 'G03', name: 'Gastos en general', moral: true, fisica: true },
-    { code: 'I01', name: 'Construcciones', moral: true, fisica: true },
-    { code: 'I02', name: 'Mobiliario y equipo de oficina por inversiones', moral: true, fisica: true },
-    { code: 'I03', name: 'Equipo de transporte', moral: true, fisica: true },
-    { code: 'I04', name: 'Equipo de cómputo y accesorios', moral: true, fisica: true },
-    { code: 'I05', name: 'Dados, troqueles, moldes, matrices y herramental', moral: true, fisica: true },
-    { code: 'I06', name: 'Comunicaciones telefónicas', moral: true, fisica: true },
-    { code: 'I07', name: 'Comunicaciones satelitales', moral: true, fisica: true },
-    { code: 'I08', name: 'Otra maquinaria y equipo', moral: true, fisica: true },
-    { code: 'D01', name: 'Honorarios médicos, dentales y gastos hospitalarios', moral: false, fisica: true },
-    { code: 'D02', name: 'Gastos médicos por incapacidad o discapacidad', moral: false, fisica: true },
-    { code: 'D03', name: 'Gastos funerales', moral: false, fisica: true },
-    { code: 'D04', name: 'Donativos', moral: false, fisica: true },
-    { code: 'D05', name: 'Intereses reales por créditos hipotecarios', moral: false, fisica: true },
-    { code: 'D06', name: 'Aportaciones voluntarias al SAR', moral: false, fisica: true },
-    { code: 'D07', name: 'Primas por seguros de gastos médicos', moral: false, fisica: true },
-    { code: 'D08', name: 'Gastos de transportación escolar obligatoria', moral: false, fisica: true },
-    { code: 'D09', name: 'Depósitos en cuentas especiales para el ahorro', moral: false, fisica: true },
-    { code: 'D10', name: 'Pagos por servicios educativos (colegiaturas)', moral: false, fisica: true },
-    { code: 'S01', name: 'Sin efectos fiscales', moral: true, fisica: true },
-    { code: 'CP01', name: 'Pagos', moral: true, fisica: true },
-    { code: 'CN01', name: 'Nómina', moral: false, fisica: true }
-];
 
 // Validador estricto de RFC oficial SAT (CFDI 4.0)
 export const validateRFC = (rawRfc) => {
@@ -272,24 +232,87 @@ const PublicInvoiceRequest = () => {
     const [errorMessage, setErrorMessage] = useState('');
     const [successData, setSuccessData] = useState(null);
     const [copiedFolio, setCopiedFolio] = useState(false);
+    const [usoWarningConfirmed, setUsoWarningConfirmed] = useState(false);
+    const [usoResetNotice, setUsoResetNotice] = useState('');
 
     const rfcValidation = useMemo(() => validateRFC(formData.rfc), [formData.rfc]);
 
-    const cleanRfc = formData.rfc.trim().toUpperCase();
-    const isPersonaMoral = cleanRfc.length === 12;
-    const isPersonaFisica = cleanRfc.length === 13;
+    const tipoPersona = useMemo(() => inferTipoPersonaFromRfc(formData.rfc), [formData.rfc]);
 
-    const availableRegimenes = useMemo(() => {
-        if (isPersonaMoral) return REGIMENES_FISCALES.filter(r => r.moral);
-        if (isPersonaFisica) return REGIMENES_FISCALES.filter(r => r.fisica);
-        return REGIMENES_FISCALES;
-    }, [isPersonaMoral, isPersonaFisica]);
+    const availableRegimenes = useMemo(
+        () => getAvailableRegimenes({ tipoPersona }),
+        [tipoPersona]
+    );
 
-    const availableUsos = useMemo(() => {
-        if (isPersonaMoral) return USOS_CFDI.filter(u => u.moral);
-        if (isPersonaFisica) return USOS_CFDI.filter(u => u.fisica);
-        return USOS_CFDI;
-    }, [isPersonaMoral, isPersonaFisica]);
+    // Facturas solicitadas en este portal corresponden a comprobantes de tipo Ingreso ('I')
+    const availableUsosResult = useMemo(
+        () =>
+            getAvailableUsosCfdi({
+                regimenFiscal: formData.regimen_fiscal,
+                tipoPersona,
+                tipoComprobante: 'I'
+            }),
+        [formData.regimen_fiscal, tipoPersona]
+    );
+
+    const conceptSuggestions = useMemo(
+        () =>
+            getConceptoSuggestions({
+                conceptos: [formData.observaciones],
+                tipoServicio: serviceInfo?.tipo_servicio || '',
+                regimenFiscal: formData.regimen_fiscal,
+                tipoPersona,
+                tipoComprobante: 'I'
+            }),
+        [formData.observaciones, serviceInfo?.tipo_servicio, formData.regimen_fiscal, tipoPersona]
+    );
+
+    const usoWarning = useMemo(
+        () =>
+            evaluateUsoCfdiWarning({
+                usoCfdi: formData.uso_cfdi,
+                conceptos: [formData.observaciones],
+                tipoServicio: serviceInfo?.tipo_servicio || '',
+                regimenFiscal: formData.regimen_fiscal,
+                tipoPersona,
+                tipoComprobante: 'I'
+            }),
+        [formData.uso_cfdi, formData.observaciones, serviceInfo?.tipo_servicio, formData.regimen_fiscal, tipoPersona]
+    );
+
+    // Conservar Uso de CFDI si sigue siendo válido al cambiar RFC o Régimen Fiscal;
+    // limpiarlo con aviso claro únicamente cuando la combinación deja de ser válida ante el SAT.
+    useEffect(() => {
+        if (formData.regimen_fiscal && !availableRegimenes.some((r) => r.code === formData.regimen_fiscal)) {
+            setFormData((prev) => ({ ...prev, regimen_fiscal: '' }));
+            return;
+        }
+
+        if (!formData.uso_cfdi) return;
+
+        const compat = validateUsoCfdiCompatibility({
+            usoCfdi: formData.uso_cfdi,
+            regimenFiscal: formData.regimen_fiscal,
+            tipoPersona,
+            tipoComprobante: 'I'
+        });
+
+        if (!compat.valid) {
+            const prevUso = formData.uso_cfdi;
+            setFormData((prev) => ({ ...prev, uso_cfdi: '' }));
+            setUsoWarningConfirmed(false);
+            setUsoResetNotice(
+                `Se limpió la clave anterior (${prevUso}) porque no es compatible con el régimen fiscal seleccionado según el SAT.`
+            );
+        }
+    }, [availableRegimenes, formData.regimen_fiscal, formData.uso_cfdi, tipoPersona]);
+
+    const handleUsoCfdiChange = (nextUso) => {
+        setFormData((prev) => ({ ...prev, uso_cfdi: nextUso }));
+        setUsoWarningConfirmed(false);
+        setUsoResetNotice('');
+        setErrorMessage('');
+    };
 
     const handleChange = (e) => {
         const { name, value } = e.target;
@@ -339,6 +362,26 @@ const PublicInvoiceRequest = () => {
 
         if (!formData.uso_cfdi) {
             setErrorMessage('Por favor seleccione el Uso de CFDI.');
+            return;
+        }
+
+        const usoCompatibility = validateUsoCfdiCompatibility({
+            usoCfdi: formData.uso_cfdi,
+            regimenFiscal: formData.regimen_fiscal,
+            tipoPersona: inferTipoPersonaFromRfc(rfc),
+            tipoComprobante: 'I'
+        });
+        if (!usoCompatibility.valid) {
+            setErrorMessage(usoCompatibility.message);
+            return;
+        }
+
+        if (usoWarning.hasWarning && !usoWarningConfirmed) {
+            setErrorMessage(
+                'El Uso de CFDI seleccionado tiene una advertencia preventiva. Revísalo o marca la casilla de confirmación antes de continuar.'
+            );
+            const usoBtn = document.getElementById('uso_cfdi');
+            if (usoBtn) usoBtn.focus();
             return;
         }
 
@@ -431,6 +474,8 @@ const PublicInvoiceRequest = () => {
         });
         setSuccessData(null);
         setErrorMessage('');
+        setUsoWarningConfirmed(false);
+        setUsoResetNotice('');
     };
 
     // Clases base de alto contraste para inputs y selects
@@ -571,13 +616,13 @@ const PublicInvoiceRequest = () => {
                                     <div className="px-5 py-3.5 grid grid-cols-1 sm:grid-cols-3 gap-1 bg-[#F8FAFC]">
                                         <span className="text-slate-600 font-medium text-xs sm:text-sm">Régimen Fiscal</span>
                                         <span className="sm:col-span-2 text-[#0F2A47] font-medium">
-                                            <span className="font-bold text-[#1982C4]">{successData.regimen_fiscal}</span> — {REGIMENES_FISCALES.find(r => r.code === successData.regimen_fiscal)?.name || successData.regimen_fiscal}
+                                            <span className="font-bold text-[#1982C4]">{successData.regimen_fiscal}</span> — {REGIMENES_FISCALES[successData.regimen_fiscal] || successData.regimen_fiscal}
                                         </span>
                                     </div>
                                     <div className="px-5 py-3.5 grid grid-cols-1 sm:grid-cols-3 gap-1 bg-white">
                                         <span className="text-slate-600 font-medium text-xs sm:text-sm">Uso de CFDI</span>
                                         <span className="sm:col-span-2 text-[#0F2A47] font-medium">
-                                            <span className="font-bold text-[#1982C4]">{successData.uso_cfdi}</span> — {USOS_CFDI.find(u => u.code === successData.uso_cfdi)?.name || successData.uso_cfdi}
+                                            <span className="font-bold text-[#1982C4]">{successData.uso_cfdi}</span> — {USOS_CFDI[successData.uso_cfdi] || successData.uso_cfdi}
                                         </span>
                                     </div>
                                     {successData.observaciones && (
@@ -865,30 +910,19 @@ const PublicInvoiceRequest = () => {
                                             <label htmlFor="uso_cfdi" className="block text-[13.5px] font-bold text-[#0F2A47] mb-1.5">
                                                 5. Uso de CFDI <span className="text-red-600">*</span>
                                             </label>
-                                            <div className="relative">
-                                                <select
-                                                    id="uso_cfdi"
-                                                    name="uso_cfdi"
-                                                    value={formData.uso_cfdi}
-                                                    onChange={handleChange}
-                                                    required
-                                                    className={`w-full bg-[#F4F7FA] border-[1.5px] border-slate-300 rounded-lg px-4 py-3 pr-11 text-[14px] appearance-none focus:bg-white focus:border-[#1982C4] focus:ring-4 focus:ring-[#1982C4]/15 outline-none transition-all cursor-pointer ${
-                                                        formData.uso_cfdi ? 'text-[#0F2A47] font-semibold' : 'text-slate-500 font-normal'
-                                                    }`}
-                                                >
-                                                    <option value="" disabled>
-                                                        — Selecciona el uso de CFDI —
-                                                    </option>
-                                                    {availableUsos.map(u => (
-                                                        <option key={u.code} value={u.code} className="text-[#0F2A47] bg-white font-medium">
-                                                            {u.code} — {u.name}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                                <div className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded bg-[#0F2A47]/5 flex items-center justify-center">
-                                                    <ChevronDown className="w-4 h-4 text-[#0F2A47]" />
-                                                </div>
-                                            </div>
+                                            <UsoCfdiSelector
+                                                id="uso_cfdi"
+                                                value={formData.uso_cfdi}
+                                                onChange={handleUsoCfdiChange}
+                                                habituales={availableUsosResult.habituales}
+                                                otros={availableUsosResult.otros}
+                                                regimenFiscal={formData.regimen_fiscal}
+                                                conceptSuggestions={conceptSuggestions}
+                                                warning={usoWarning}
+                                                warningConfirmed={usoWarningConfirmed}
+                                                onWarningConfirmChange={setUsoWarningConfirmed}
+                                                resetNotice={usoResetNotice}
+                                            />
                                         </div>
                                     </div>
                                 </div>
